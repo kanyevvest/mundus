@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createEmptyCard, fsrs, generatorParameters, Grade } from 'ts-fsrs'
-import { supabase } from './supabase'
+import { Answer } from './offline'
 import { Card, Data, Sched, queue, today } from './data'
 
 const grades = ['Не помню', 'Сложно', 'Хорошо', 'Легко']
 
-export default function Study({ data, id, onExit, onRestart }: { data: Data; id?: string; onExit: () => void; onRestart: () => void }) {
+export default function Study({ onAnswer, data, id, onExit, onRestart }: { onAnswer: (a: Answer) => Promise<void>; data: Data; id?: string; onExit: () => void; onRestart: () => void }) {
   const [list, setList] = useState(() => {
     const map = new Map(data.sched.map(s => [s.card_id, s]))
     return queue(data, id).map(card => ({ card, s: map.get(card.id) as Sched | undefined }))
@@ -26,11 +26,10 @@ export default function Study({ data, id, onExit, onRestart }: { data: Data; id?
     const before = item.s ? { ...item.s, due: new Date(item.s.due), last_review: item.s.last_review ? new Date(item.s.last_review) : undefined } : createEmptyCard(now)
     const next = f.next(before, now, g as Grade).card
     const version = item.s?.version ?? 0
-    const { error } = await supabase.rpc('submit_review', {
-      p_id: reviewId.current, p_card: item.card.id, p_version: version, p_rating: g, p_day: today(), p_at: now.toISOString(), s: next,
-    })
-    busy.current = false
-    if (error) return setError(error.message)
+    try {
+      await onAnswer({ p_id: reviewId.current, p_card: item.card.id, p_version: version, p_rating: g, p_day: today(), p_at: now.toISOString(), s: { ...next } })
+    } catch (e) { return setError('Не удалось сохранить ответ: ' + (e as Error).message) }
+    finally { busy.current = false }
     // короткие интервалы повторяем в этой же сессии
     if (next.due.getTime() - now.getTime() < 20 * 60_000) {
       const s = { ...next, card_id: item.card.id, version: version + 1, due: next.due.toISOString(), last_review: now.toISOString() }

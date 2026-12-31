@@ -44,3 +44,4 @@ progress{width:100%;height:6px;accent-color:#2563eb}
 .answers button{padding:0 4px}
 @keyframes flip{from{transform:rotateX(12deg);opacity:0}}
 @media(prefers-reduced-motion:reduce){.flash{animation:none}}
+small{color:#888}

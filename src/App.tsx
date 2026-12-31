@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { Data, Run, counts, load, queue, streak, today } from './data'
+import { Answer, db, flush } from './offline'
 import Auth from './Auth'
 import Study from './Study'
 import Decks from './Decks'
@@ -13,26 +14,64 @@ export default function App() {
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === 'PASSWORD_RECOVERY') setRecovery(true)
+      if (s) localStorage.setItem('recall-user', JSON.stringify({ id: s.user.id, email: s.user.email }))
+      if (event === 'SIGNED_OUT') localStorage.removeItem('recall-user')
       setSession(s)
     })
     return () => data.subscription.unsubscribe()
   }, [])
   if (session === undefined) return <main>Загрузка…</main>
   if (recovery) return <Auth recovery onDone={() => setRecovery(false)} />
-  if (!session) return <Auth />
-  return <Shell key={session.user.id} email={session.user.email ?? ''} />
+  // без сети токен не обновить: открываем сохранённые данные
+  const saved = !session && !navigator.onLine ? JSON.parse(localStorage.getItem('recall-user') ?? 'null') : null
+  const user = session?.user ?? saved
+  if (!user) return <Auth />
+  return <Shell key={user.id} uid={user.id} email={user.email ?? ''} />
 }
 
-function Shell({ email }: { email: string }) {
+function Shell({ uid, email }: { uid: string; email: string }) {
   const [hash, setHash] = useState(location.hash)
   const [data, setData] = useState<Data>()
   const [status, setStatus] = useState('')
   const [round, setRound] = useState(0)
 
-  const refresh = useCallback(async () => {
-    try { setData(await load()); setStatus('') }
-    catch (e) { setStatus('Не удалось загрузить: ' + (e as Error).message) }
-  }, [])
+  const [sync, setSync] = useState('Синхронизация')
+  const chain = useRef(Promise.resolve())
+
+  const refresh = useCallback(() => chain.current = chain.current.then(async () => {
+    setSync('Синхронизация')
+    try {
+      const failed = await flush(uid)
+      if (failed) throw new Error(failed.message)
+      const fresh = await load()
+      if (!(await db.keys(`o:${uid}:`)).length) setData(fresh)
+      setStatus(''); setSync('Синхронизировано')
+    } catch (e) {
+      setSync(navigator.onLine ? 'Ошибка синхронизации' : 'Офлайн')
+      if (navigator.onLine) setStatus((e as Error).message)
+    }
+  }), [uid])
+  useEffect(() => { db.get<Data>(`c:${uid}`).then(c => c && setData(d => d ?? c)) }, [uid])
+  useEffect(() => { if (data) db.set(`c:${uid}`, data) }, [data, uid])
+
+  async function answer(a: Answer) {
+    await db.set(`o:${uid}:${a.p_at}:${a.p_id}`, a)
+    setData(d => {
+      if (!d) return d
+      const old = d.sched.find(x => x.card_id === a.p_card)
+      const row = { ...a.s, card_id: a.p_card, version: a.p_version + 1, due: a.s.due.toISOString(), last_review: a.p_at } as unknown as Data['sched'][number]
+      const day = d.days.find(x => x.activity_date === a.p_day) ?? { activity_date: a.p_day, reviewed_cards: 0, new_cards: 0 }
+      return { ...d, sched: [...d.sched.filter(x => x !== old), row],
+        days: [{ ...day, reviewed_cards: day.reviewed_cards + 1, new_cards: day.new_cards + (!old || old.state === 0 ? 1 : 0) }, ...d.days.filter(x => x.activity_date !== a.p_day)] }
+    })
+    refresh()
+  }
+  async function signOut() {
+    await refresh()
+    if ((await db.keys(`o:${uid}:`)).length) return setStatus('Есть неотправленные ответы. Подключитесь к сети и повторите выход.')
+    await db.del(`c:${uid}`)
+    await supabase.auth.signOut({ scope: 'local' })
+  }
   const run: Run = async action => {
     try { await action(); await refresh(); return true }
     catch (e) { await refresh(); setStatus((e as Error).message); return false }
@@ -42,8 +81,9 @@ function Shell({ email }: { email: string }) {
     addEventListener('hashchange', route)
     addEventListener('focus', refresh)
     addEventListener('online', refresh)
+    addEventListener('offline', refresh)
     refresh()
-    return () => { removeEventListener('hashchange', route); removeEventListener('focus', refresh); removeEventListener('online', refresh) }
+    return () => { removeEventListener('hashchange', route); removeEventListener('focus', refresh); removeEventListener('online', refresh); removeEventListener('offline', refresh) }
   }, [refresh])
 
   const [, page = '', id] = hash.split('/')
@@ -55,14 +95,16 @@ function Shell({ email }: { email: string }) {
       {links.map(([p, title]) => <a key={p} href={'#/' + p} aria-current={page === p ? 'page' : undefined}>{title}</a>)}
     </nav>
     <main className="app">
+      <small>{sync}</small>
       {status && <p role="status">{status} <button className="link" onClick={refresh}>Обновить</button></p>}
       {page === 'study' && data ? (
-        <Study key={`${id}-${round}`} data={data} id={id}
+        <Study key={`${id}-${round}`} onAnswer={answer} data={data} id={id}
           onExit={() => { refresh(); location.hash = '#/' }}
           onRestart={async () => { await refresh(); setRound(r => r + 1) }} />
       ) : page === 'settings' ? (<>
         <h1>Настройки</h1>
         <p>{email}</p>
+        <p>На iPhone: откройте сайт в Safari, нажмите «Поделиться», затем «На экран „Домой“». На компьютере: значок установки в адресной строке Chrome или Edge.</p>
         {data && (
           <form onSubmit={e => {
             e.preventDefault()
@@ -81,7 +123,7 @@ function Shell({ email }: { email: string }) {
             <button>Сохранить</button>
           </form>
         )}
-        <button onClick={() => supabase.auth.signOut()}>Выйти</button>
+        <button onClick={signOut}>Выйти</button>
         <Confirm label="Удалить аккаунт" text="Аккаунт, колоды, карточки и история удалятся навсегда."
           onYes={() => run(async () => {
             const { error } = await supabase.rpc('delete_account')
