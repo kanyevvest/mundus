@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { Data, Run, counts, load, queue, streak, today } from './data'
 import { Answer, db, flush } from './offline'
+import { ChartColumn, GraduationCap, House, Layers, Settings } from 'lucide-react'
 import Auth from './Auth'
 import Study from './Study'
 import Stats from './Stats'
@@ -76,8 +77,13 @@ function Shell({ uid, email }: { uid: string; email: string }) {
     await db.del(`c:${uid}`)
     await supabase.auth.signOut({ scope: 'local' })
   }
+  useEffect(() => {
+    if (!status) return
+    const timer = setTimeout(() => setStatus(''), 5000)
+    return () => clearTimeout(timer)
+  }, [status])
   const run: Run = async action => {
-    try { await action(); await refresh(); return true }
+    try { await action(); await refresh(); setStatus('Сохранено'); return true }
     catch (e) { await refresh(); setStatus((e as Error).message); return false }
   }
   useEffect(() => {
@@ -92,15 +98,15 @@ function Shell({ uid, email }: { uid: string; email: string }) {
 
   const [, page = '', id] = hash.split('/')
   const n = data && counts(data, data.cards)
-  const links = [['', 'Обзор'], ['decks', 'Колоды'], ['study', 'Учить'], ['stats', 'Статистика'], ['settings', 'Настройки']]
+  const links = [['', 'Обзор', House], ['decks', 'Колоды', Layers], ['study', 'Учить', GraduationCap], ['stats', 'Статистика', ChartColumn], ['settings', 'Настройки', Settings]] as const
 
   return (<>
     <nav className="menu">
-      {links.map(([p, title]) => <a key={p} href={'#/' + p} aria-current={page === p ? 'page' : undefined}>{title}</a>)}
+      {links.map(([p, title, Icon]) => <a key={p} href={'#/' + p} aria-current={page === p ? 'page' : undefined}><Icon size={20} />{title}</a>)}
     </nav>
-    <main className="app">
+    <main className="app" key={page}>
       <small>{sync}</small>
-      {status && <p role="status">{status} <button className="link" onClick={refresh}>Обновить</button></p>}
+      {status && <div className="toast" role="status">{status} <button className="link" onClick={() => setStatus('')}>Закрыть</button></div>}
       {page === 'study' && data ? (
         <Study key={`${id}-${round}`} onAnswer={answer} data={data} id={id}
           onExit={() => { refresh(); location.hash = '#/' }}
@@ -136,7 +142,7 @@ function Shell({ uid, email }: { uid: string; email: string }) {
             if (error) throw error
             await supabase.auth.signOut({ scope: 'local' })
           })} />
-      </>) : !data || !n ? <p>Загрузка…</p> : page === 'decks' ? <Decks key={id} data={data} id={id} run={run} /> : (<>
+      </>) : !data || !n ? <>{[1, 2, 3].map(i => <div key={i} className="skeleton" />)}</> : page === 'decks' ? <Decks key={id} data={data} id={id} run={run} /> : (<>
         <h1>Привет, {data.name || email.split('@')[0]}</h1>
         <p>Карточек на сегодня</p>
         <strong className="big">{queue(data).length}</strong>

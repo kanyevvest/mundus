@@ -28,7 +28,7 @@ export default function Auth({ recovery, onDone }: { recovery?: boolean; onDone?
 
   return (
     <main>
-      <h1>Recall</h1>
+      <h1>mundus</h1>
       <form onSubmit={submit}>
         {mode !== 'newpass' && (
           <input type="email" required autoComplete="email" placeholder="Почта" value={email} onChange={e => setEmail(e.target.value)} />

@@ -33,12 +33,12 @@ export default function Stats({ data }: { data: Data }) {
       <BarChart data={last(30).map(d => ({ date: d.slice(8) + '.' + d.slice(5, 7), 'Ответы': count(d) }))}>
         <XAxis dataKey="date" stroke="#555" fontSize={12} tickLine={false} />
         <Tooltip cursor={false} contentStyle={{ background: '#111', border: '1px solid #1a1a1a' }} />
-        <Bar dataKey="Ответы" fill="#2563eb" radius={3} />
+        <Bar dataKey="Ответы" fill="#fff" radius={3} />
       </BarChart>
     </ResponsiveContainer>
     <h2>Активность за полгода</h2>
     <div className="heat">
-      {cells.map(d => <i key={d} title={`${d}: ${count(d)}`} style={count(d) ? { background: '#2563eb', opacity: Math.min(1, 0.35 + count(d) / 50) } : undefined} />)}
+      {cells.map(d => <i key={d} title={`${d}: ${count(d)}`} style={count(d) ? { background: '#fff', opacity: Math.min(1, 0.35 + count(d) / 50) } : undefined} />)}
     </div>
   </>)
 }
