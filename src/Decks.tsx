@@ -40,6 +40,7 @@ export default function Decks({ data, id, run }: Props) {
     <h1>{deck?.name ?? 'Колоды'}</h1>
     {deck?.description && <p>{deck.description}</p>}
     <div className="row">
+      {deck && <a className="button" href={`#/study/${deck.id}`}>Учить</a>}
       {deck && <button onClick={() => setEditCard('new')}>Новая карточка</button>}
       <button className="link" onClick={() => setEditDeck('new')}>{deck ? 'Вложенная колода' : 'Новая колода'}</button>
       {deck && <button className="link" onClick={() => setEditDeck(deck)}>Переименовать</button>}

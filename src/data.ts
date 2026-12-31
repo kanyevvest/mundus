@@ -2,8 +2,10 @@ import { supabase } from './supabase'
 
 export type Deck = { id: string; parent_id: string | null; name: string; description: string; version: number; created_at: string }
 export type Card = { id: string; deck_id: string; front: string; back: string; description: string; tags: string[]; version: number }
-export type Sched = { card_id: string; due: string; state: number }
-export type Data = { decks: Deck[]; cards: Card[]; sched: Sched[] }
+export type Sched = { card_id: string; due: string; state: number; version: number; last_review: string | null; stability: number; difficulty: number; reps: number; lapses: number; elapsed_days: number; scheduled_days: number; learning_steps: number }
+export type Settings = { daily_new_limit: number; daily_review_limit: number; desired_retention: number }
+export type Day = { activity_date: string; reviewed_cards: number; new_cards: number }
+export type Data = { decks: Deck[]; cards: Card[]; sched: Sched[]; settings: Settings; days: Day[] }
 type Table = 'decks' | 'cards'
 
 async function all<T>(table: string, columns: string, order: string): Promise<T[]> {
@@ -17,9 +19,13 @@ async function all<T>(table: string, columns: string, order: string): Promise<T[
 }
 export async function load(): Promise<Data> {
   const [decks, cards, sched] = await Promise.all([
-    all<Deck>('decks', '*', 'created_at'), all<Card>('cards', '*', 'created_at'), all<Sched>('card_scheduling', 'card_id,due,state', 'due'),
+    all<Deck>('decks', '*', 'created_at'), all<Card>('cards', '*', 'created_at'), all<Sched>('card_scheduling', '*', 'due'),
   ])
-  return { decks, cards, sched }
+  const settings = await supabase.from('user_settings').select('*').single()
+  if (settings.error) throw settings.error
+  const days = await supabase.from('daily_activity').select('*').order('activity_date', { ascending: false }).limit(1000)
+  if (days.error) throw days.error
+  return { decks, cards, sched, settings: settings.data, days: days.data }
 }
 // version защищает от перезаписи правок с другого устройства
 export async function save(table: Table, values: object, old?: { id: string; version: number }) {
@@ -49,3 +55,28 @@ export function counts(data: Data, cards: Card[]) {
   return { total: cards.length, fresh, due, learned: cards.length - fresh }
 }
 export type Run = (action: () => Promise<unknown>) => Promise<boolean>
+export const today = () => new Date().toLocaleDateString('sv')
+// сначала повторения по сроку, затем новые, в пределах дневных лимитов
+export function queue(data: Data, deckId?: string): Card[] {
+  const ids = deckId ? tree(data.decks, deckId) : null
+  const map = new Map(data.sched.map(s => [s.card_id, s]))
+  const done = data.days.find(d => d.activity_date === today())
+  const reviews = Math.max(0, data.settings.daily_review_limit - ((done?.reviewed_cards ?? 0) - (done?.new_cards ?? 0)))
+  const learning: Card[] = [], review: Card[] = [], fresh: Card[] = []
+  for (const c of data.cards) {
+    if (ids && !ids.includes(c.deck_id)) continue
+    const s = map.get(c.id)
+    if (!s || s.state === 0) fresh.push(c)
+    else if (new Date(s.due) <= new Date()) (s.state === 2 ? review : learning).push(c)
+  }
+  review.sort((a, b) => map.get(a.id)!.due.localeCompare(map.get(b.id)!.due))
+  return [...learning, ...review.slice(0, reviews), ...fresh.slice(0, Math.max(0, data.settings.daily_new_limit - (done?.new_cards ?? 0)))]
+}
+export function streak(days: Day[]) {
+  const set = new Set(days.map(d => d.activity_date))
+  const d = new Date()
+  if (!set.has(today())) d.setDate(d.getDate() - 1)
+  let n = 0
+  while (set.has(d.toLocaleDateString('sv'))) { n++; d.setDate(d.getDate() - 1) }
+  return n
+}
