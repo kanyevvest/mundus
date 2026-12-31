@@ -5,7 +5,7 @@ export type Card = { id: string; deck_id: string; front: string; back: string; d
 export type Sched = { card_id: string; due: string; state: number; version: number; last_review: string | null; stability: number; difficulty: number; reps: number; lapses: number; elapsed_days: number; scheduled_days: number; learning_steps: number }
 export type Settings = { daily_new_limit: number; daily_review_limit: number; desired_retention: number }
 export type Day = { activity_date: string; reviewed_cards: number; new_cards: number }
-export type Data = { decks: Deck[]; cards: Card[]; sched: Sched[]; settings: Settings; days: Day[] }
+export type Data = { decks: Deck[]; cards: Card[]; sched: Sched[]; settings: Settings; days: Day[]; name?: string }
 type Table = 'decks' | 'cards'
 
 async function all<T>(table: string, columns: string, order: string): Promise<T[]> {
@@ -25,7 +25,9 @@ export async function load(): Promise<Data> {
   if (settings.error) throw settings.error
   const days = await supabase.from('daily_activity').select('*').order('activity_date', { ascending: false }).limit(1000)
   if (days.error) throw days.error
-  return { decks, cards, sched, settings: settings.data, days: days.data }
+  const profile = await supabase.from('profiles').select('username').single()
+  if (profile.error) throw profile.error
+  return { name: profile.data.username ?? '', decks, cards, sched, settings: settings.data, days: days.data }
 }
 // version защищает от перезаписи правок с другого устройства
 export async function save(table: Table, values: object, old?: { id: string; version: number }) {

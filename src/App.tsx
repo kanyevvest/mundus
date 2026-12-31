@@ -5,8 +5,12 @@ import { Data, Run, counts, load, queue, streak, today } from './data'
 import { Answer, db, flush } from './offline'
 import Auth from './Auth'
 import Study from './Study'
+import Stats from './Stats'
+import Account from './Account'
 import Decks from './Decks'
 import Confirm from './Confirm'
+
+declare const __BUILD__: string
 
 export default function App() {
   const [session, setSession] = useState<Session | null>()
@@ -88,7 +92,7 @@ function Shell({ uid, email }: { uid: string; email: string }) {
 
   const [, page = '', id] = hash.split('/')
   const n = data && counts(data, data.cards)
-  const links = [['', 'Обзор'], ['decks', 'Колоды'], ['study', 'Учить'], ['settings', 'Настройки']]
+  const links = [['', 'Обзор'], ['decks', 'Колоды'], ['study', 'Учить'], ['stats', 'Статистика'], ['settings', 'Настройки']]
 
   return (<>
     <nav className="menu">
@@ -101,9 +105,11 @@ function Shell({ uid, email }: { uid: string; email: string }) {
         <Study key={`${id}-${round}`} onAnswer={answer} data={data} id={id}
           onExit={() => { refresh(); location.hash = '#/' }}
           onRestart={async () => { await refresh(); setRound(r => r + 1) }} />
-      ) : page === 'settings' ? (<>
+      ) : page === 'stats' && data ? <Stats data={data} /> : page === 'settings' ? (<>
         <h1>Настройки</h1>
         <p>{email}</p>
+        {data && <Account uid={uid} name={data.name ?? ''} onSaved={refresh} />}
+        <p>Версия от {new Date(Number(__BUILD__)).toLocaleDateString('ru')}. Сеть: {navigator.onLine ? 'есть' : 'нет'}. Состояние: {sync}.</p>
         <p>На iPhone: откройте сайт в Safari, нажмите «Поделиться», затем «На экран „Домой“». На компьютере: значок установки в адресной строке Chrome или Edge.</p>
         {data && (
           <form onSubmit={e => {
@@ -131,7 +137,7 @@ function Shell({ uid, email }: { uid: string; email: string }) {
             await supabase.auth.signOut({ scope: 'local' })
           })} />
       </>) : !data || !n ? <p>Загрузка…</p> : page === 'decks' ? <Decks key={id} data={data} id={id} run={run} /> : (<>
-        <h1>Привет, {email.split('@')[0]}</h1>
+        <h1>Привет, {data.name || email.split('@')[0]}</h1>
         <p>Карточек на сегодня</p>
         <strong className="big">{queue(data).length}</strong>
         <a className="button" href="#/study">Начать повторение</a>
