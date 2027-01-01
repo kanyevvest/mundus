@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createEmptyCard, fsrs, generatorParameters, Grade } from 'ts-fsrs'
 import { Answer } from './offline'
 import { Card, Data, Sched, queue, today, tree } from './data'
@@ -16,6 +16,9 @@ export default function Study({ onAnswer, data, id, onExit, onRestart }: { onAns
   const [results, setResults] = useState([0, 0, 0, 0])
   const [free, setFree] = useState(false)
   const busy = useRef(false)
+  const [mix, setMix] = useState(() => localStorage.getItem('mundus-mix') !== 'off')
+  // сторона выбирается заново для каждой карточки
+  const flip = useMemo(() => mix && Math.random() < 0.5, [index, free, mix])
   const reviewId = useRef(crypto.randomUUID())
   const item: { card: Card; s?: Sched } | undefined = list[index]
 
@@ -75,6 +78,9 @@ export default function Study({ onAnswer, data, id, onExit, onRestart }: { onAns
     <div className="row">
       <b>{data.decks.find(d => d.id === id)?.name ?? 'Все колоды'}</b>
       {!free && <button className="link" onClick={practice}>Свободный режим</button>}
+      <button className="link" aria-pressed={mix} onClick={() => { localStorage.setItem('mundus-mix', mix ? 'off' : 'on'); setMix(!mix); setShown(false) }}>
+        Случайная сторона: {mix ? 'вкл' : 'выкл'}
+      </button>
       <button className="link" onClick={onExit}>Выйти</button>
     </div>
     {error && <p role="status">{error} <button className="link" onClick={onRestart}>Обновить сессию</button></p>}
@@ -87,8 +93,8 @@ export default function Study({ onAnswer, data, id, onExit, onRestart }: { onAns
     </>) : (<>
       <p>Карточка {index + 1}, осталось {list.length - index}</p>
       <div key={`${index}-${shown}`} className="item flash">
-        <b>{item.card.front}</b>
-        {shown && <><hr /><span>{item.card.back}</span>{item.card.description && <p>{item.card.description}</p>}</>}
+        <b>{flip ? item.card.back : item.card.front}</b>
+        {shown && <><hr /><span>{flip ? item.card.front : item.card.back}</span>{item.card.description && <p>{item.card.description}</p>}</>}
       </div>
       <div className="answers">
         {!shown ? <button onClick={() => setShown(true)}>Показать ответ</button>
